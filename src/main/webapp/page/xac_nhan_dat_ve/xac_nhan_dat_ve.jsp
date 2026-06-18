@@ -129,6 +129,13 @@
         </div>
 
         <div class="checkout-card summary-card">
+
+            <c:if test="${requestScope.errorOrder != null}">
+                <div style="color: #d9534f; background-color: #fdf7f7; border: 1px solid #d9534f; padding: 10px; margin-bottom: 15px; border-radius: 4px; font-weight: bold; font-size: 13px;">
+                    ⚠ ${requestScope.errorOrder}
+                </div>
+            </c:if>
+
             <div class="summary-details">
                 <div id="voucher-summary-section" class="summary-row text-success" style="display: ${not empty requestScope.voucherCode ? 'flex' : 'none'};">
                     <span id="voucher-summary-title">✓ Mã ${requestScope.voucherCode} <c:if test="${requestScope.ptGiam > 0}">(giảm ${requestScope.ptGiam}%)</c:if></span>
@@ -151,13 +158,48 @@
                 <span class="total-amount" data-total-payment data-unit-price="${requestScope.veInfo.gia}" data-reward-point-value="${requestScope.giaTriMotDiem}">${requestScope.tongGia}</span>
             </div>
 
-            <form action="${pageContext.request.contextPath}/ThanhToanController" method="post" class="final-checkout-form">
-                <input type="hidden" name="soLuong" value="${requestScope.soLuong}" data-payment-quantity>
+            <form action="${pageContext.request.contextPath}/DatVeController" method="post" class="final-checkout-form" id="formThanhToanChinhThuc">
+                <input type="hidden" name="action" value="confirmCheckout">
                 <input type="hidden" name="idVe" value="${requestScope.veInfo.idVe}">
+                <input type="hidden" name="soLuong" value="${requestScope.soLuong}" data-payment-quantity>
                 <input type="hidden" name="voucherCode" value="${requestScope.voucherCode}">
                 <input type="hidden" name="diemDoi" value="${requestScope.diemDoi}" data-payment-reward>
+                <input type="hidden" name="rawDataToSign" id="rawDataToSign" value="">
+                <c:choose>
+                    <c:when test="${requestScope.hasActiveKey}">
+                        <div style="background: #f4f9f4; padding: 15px; border-radius: 6px; margin: 15px 0; border: 1px dashed #5cb85c; text-align: left;">
+                            <h4 style="color: #4cae4c; margin: 0 0 8px 0; font-size: 15px;" Xác Thực Bằng Chữ Ký Số (Sử dụng Tool Offline)</h4>
 
-                <button class="btn-checkout-massive" type="submit">THANH TOÁN NGAY</button>
+                            <p style="font-size: 12px; color: #333; margin: 8px 0 5px 0;">
+                                <strong>Bước 1:</strong> Tải file thông tin đơn hàng dạng JSON về máy tính cá nhân của bạn:
+                            </p>
+                            <button type="button" onclick="downloadOrderJson()" style="background: #3498db; color: white; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; transition: 0.2s;">
+                                TẢI FILE ĐƠN HÀNG (.JSON)
+                            </button>
+
+                            <p style="font-size: 12px; color: #333; margin: 15px 0 6px 0;">
+                                <strong>Bước 2:</strong> Mở phần mềm <strong>Digital Signature Tool</strong> trên máy tính của bạn, nạp file đơn hàng vừa tải, chọn tệp <code>Private Key</code> để ký.
+                                <br><small style="color: #7f8c8d;">(Nếu chưa có phần mềm ký số, <a href="${pageContext.request.contextPath}/access/tools/DigitalSignatureTool.jar" style="color: #2980b9; font-weight: bold; text-decoration: underline;">bấm vào đây để tải về</a>)</small>
+                            </p>
+
+                            <p style="font-size: 12px; color: #333; margin: 10px 0 5px 0;">
+                                <strong>Bước 3:</strong> Copy chuỗi kết quả chữ ký (Base64) hiển thị trên Tool và dán vào ô bên dưới:
+                            </p>
+                            <textarea name="clientSignature" id="clientSignature" rows="4" style="width: 100%; font-family: monospace; padding: 8px; font-size: 11px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;" placeholder="Dán chuỗi chữ ký số (Base64) sinh ra từ Tool Swing của bạn vào đây..." required></textarea>
+                        </div>
+
+                        <button class="btn-checkout-massive" type="submit">XÁC NHẬN THANH TOÁN GIAO DỊCH</button>
+                    </c:when>
+
+                    <c:otherwise>
+                        <div style="background: #fdf7f7; padding: 12px; border-radius: 6px; margin: 15px 0; border: 1px dashed #d9534f; text-align: left;">
+                            <h4 style="color: #d9534f; margin: 0 0 5px 0; font-size: 14px;"> Tài Khoản Chưa Có Khóa Bảo Mật</h4>
+                            <p style="font-size: 12px; color: #666;">Hệ thống yêu cầu xác thực bằng chữ ký số để bảo vệ hóa đơn. Vui lòng cập nhật khóa công khai trước khi tiếp tục.</p>
+                            <a href="${pageContext.request.contextPath}/ThongTinKhachHangController" style="color: #337ab7; font-weight: bold; font-size: 12px; text-decoration: underline;">Đến trang Cài đặt Khóa bảo mật &rarr;</a>
+                        </div>
+                        <button class="btn-checkout-massive" type="button" disabled style="background-color: #cccccc; cursor: not-allowed;">THANH TOÁN BỊ KHÓA</button>
+                    </c:otherwise>
+                </c:choose>
             </form>
         </div>
 
@@ -167,6 +209,35 @@
 <%@ include file="../../layout/Footer.jsp" %>
 
 <script>
+    var globalTotal = 0;
+
+
+    function downloadOrderJson() {
+        var userId = '${sessionScope.user.id}';
+        var idVe = '${requestScope.veInfo.idVe}';
+        var quantity = document.querySelector('[data-booking-quantity]').value;
+
+        var orderData = {
+            userId: userId,
+            ticketId: idVe,
+            quantity: parseInt(quantity, 10),
+            totalPrice: globalTotal
+        };
+
+        var jsonString = JSON.stringify(orderData);
+
+        document.getElementById('rawDataToSign').value = jsonString;
+
+        var blob = new Blob([jsonString], { type: "application/json;charset=utf-8;" });
+        var link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "Ve_May_bay" + idVe + ".json";
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
         var quantityInput = document.querySelector('[data-booking-quantity]');
         var rewardInput = document.querySelector('[data-reward-input]');
@@ -313,6 +384,9 @@
             } else {
                 var total = tongSauVoucher;
             }
+
+            // Đồng bộ giá trị hóa đơn cuối cùng vào biến toàn cục cho file JSON
+            globalTotal = total;
 
             if (paymentQuantityInput) {
                 paymentQuantityInput.value = quantity;

@@ -1,6 +1,15 @@
 package com.edu.hcmuaf.fit.webbanvemaybay.controllers;
 
+import com.edu.hcmuaf.fit.webbanvemaybay.Util.RSAUtils;
+import com.edu.hcmuaf.fit.webbanvemaybay.dao.UserDAO;
+import com.edu.hcmuaf.fit.webbanvemaybay.dao.UserKeyDao;
+import com.edu.hcmuaf.fit.webbanvemaybay.dao.ContractSignatureDAO; // Import bổ sung chính xác tên Class DAO viết hoa
+import com.edu.hcmuaf.fit.webbanvemaybay.dao.VeDaDatDAO;
+import com.edu.hcmuaf.fit.webbanvemaybay.models.ContractSignature;    // Import bổ sung Class Model chữ ký
 import com.edu.hcmuaf.fit.webbanvemaybay.models.DTO.VeDto;
+import com.edu.hcmuaf.fit.webbanvemaybay.models.DatVe;
+import com.edu.hcmuaf.fit.webbanvemaybay.models.User;
+import com.edu.hcmuaf.fit.webbanvemaybay.models.UserKey;
 import com.edu.hcmuaf.fit.webbanvemaybay.services.TimVeService;
 import com.edu.hcmuaf.fit.webbanvemaybay.services.core.FormatVND;
 import jakarta.servlet.*;
@@ -8,6 +17,9 @@ import jakarta.servlet.http.*;
 import jakarta.servlet.annotation.*;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.LocalDateTime;
 
 @WebServlet(name = "DatVeController", value = "/DatVeController")
 public class DatVeController extends HttpServlet {
@@ -126,6 +138,10 @@ public class DatVeController extends HttpServlet {
         double giamGiaDiem = diemDoi * GIA_TRI_MOT_DIEM;
         double tongGiaVal = tongSauVoucher - giamGiaDiem;
         int diemDuKienNhan = (int) (tongGiaVal / 100000);
+        User user = (User) session.getAttribute("user");
+        UserKeyDao keyDAO = new UserKeyDao();
+        UserKey activeKey = keyDAO.getActiveKeyByUserId(user.getId());
+        request.setAttribute("hasActiveKey", activeKey != null);
 
         request.setAttribute("veInfo", veInfo);
         request.setAttribute("tongGia", FormatVND.formatVND(tongGiaVal));
@@ -141,6 +157,63 @@ public class DatVeController extends HttpServlet {
         request.setAttribute("giamGiaVoucher", giamGia);
         request.getRequestDispatcher("page/xac_nhan_dat_ve/xac_nhan_dat_ve.jsp").forward(request, response);
     }
+    private void thucHienDatVeChinhThuc(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+        HttpSession session = request.getSession();
+        User user = (User) session.getAttribute("user");
+
+        if (user == null) {
+            response.sendRedirect("login.jsp");
+            return;
+        }
+
+        int idVe = Integer.parseInt(request.getParameter("idVe"));
+        int soLuong = parseSoLuongHopLe(request.getParameter("soLuong"));
+        String clientSignature = request.getParameter("clientSignature");
+        String rawDataToSign = request.getParameter("rawDataToSign");
+
+        UserKeyDao keyDAO = new UserKeyDao();
+        UserKey activeKey = keyDAO.getActiveKeyByUserId(user.getId());
+
+        if (activeKey == null || clientSignature == null || clientSignature.trim().isEmpty()) {
+            request.setAttribute("errorOrder", "Chưa có khóa !");
+            hienThiXacNhanDatVe(request, response);
+            return;
+        }
+        if (rawDataToSign == null || rawDataToSign.trim().isEmpty()) {
+            request.setAttribute("errorOrder", "Bạn chưa tải file đơn hàng và ký số! Vui lòng thực hiện đủ 3 bước xác thực.");
+            hienThiXacNhanDatVe(request, response);
+            return;
+        }
+        boolean isValidSignature = RSAUtils.verifySignature(rawDataToSign, clientSignature, activeKey.getPublicKey());
+        if (!isValidSignature) {
+            request.setAttribute("errorOrder", "Chữ ký số không hợp lệ! Dữ liệu giao dịch có dấu hiệu bị can thiệp trái phép.");
+            hienThiXacNhanDatVe(request, response);
+            return;
+        }
+        DatVe datVe = new DatVe();
+        datVe.setIdUser(user.getId());
+        datVe.setSoLuong(soLuong);
+        datVe.setIdVe(idVe);
+        datVe.setNgayDat(LocalDateTime.now().toString());
+
+        VeDaDatDAO veDaDatDAO = new VeDaDatDAO();
+        boolean success = veDaDatDAO.addVeKemChuKySo(
+                datVe,
+                clientSignature,
+                rawDataToSign,
+                activeKey.getId()
+        );
+
+        if (success) {
+            int diemDoi = parseSoKhongAm(request.getParameter("diemDoi"));
+            int currentDiem = getDiemThuong(session);
+            session.setAttribute("diemThuong", Math.max(0, currentDiem - diemDoi));
+            response.sendRedirect(request.getContextPath() + "/VeDaDatController?status=success");
+        } else {
+            request.setAttribute("errorOrder", "Đặt vé thất bại do lỗi hệ thống DB!");
+            hienThiXacNhanDatVe(request, response);
+        }
+    }
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
@@ -149,6 +222,24 @@ public class DatVeController extends HttpServlet {
 
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
-        hienThiXacNhanDatVe(request, response);
+        String action = request.getParameter("action");
+        if ("confirmCheckout".equals(action)) {
+            thucHienDatVeChinhThuc(request, response);
+        } else {
+            hienThiXacNhanDatVe(request, response);
+        }
+    }
+    private String sha256(String input) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (byte b : hash) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 }

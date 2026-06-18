@@ -1,9 +1,11 @@
 package com.edu.hcmuaf.fit.webbanvemaybay.controllers;
 
+import com.edu.hcmuaf.fit.webbanvemaybay.dao.UserKeyDao;
 import com.edu.hcmuaf.fit.webbanvemaybay.models.DTO.VeDaDatDto;
 import com.edu.hcmuaf.fit.webbanvemaybay.models.DTO.VeDto;
 import com.edu.hcmuaf.fit.webbanvemaybay.models.DatVe;
 import com.edu.hcmuaf.fit.webbanvemaybay.models.User;
+import com.edu.hcmuaf.fit.webbanvemaybay.models.UserKey;
 import com.edu.hcmuaf.fit.webbanvemaybay.services.DatVeService;
 import com.edu.hcmuaf.fit.webbanvemaybay.services.TimVeService;
 import com.edu.hcmuaf.fit.webbanvemaybay.services.core.FormatVND;
@@ -12,13 +14,20 @@ import jakarta.servlet.http.*;
 import jakarta.servlet.annotation.*;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 @WebServlet(name = "VeDaDatController", value = "/VeDaDatController")
 public class VeDaDatController extends HttpServlet {
+
     private double parseGia(String gia) {
         return Double.parseDouble(gia.replaceAll("[^0-9]", ""));
     }
@@ -86,7 +95,27 @@ public class VeDaDatController extends HttpServlet {
         veDto.setGia(danhSachGia.remove(0));
         return true;
     }
+    private boolean verifySignature(String rawData, String base64Signature, String base64PublicKey) {
+        try {
+            if (base64Signature == null || base64Signature.trim().isEmpty() || base64PublicKey == null || base64PublicKey.trim().isEmpty()) {
+                return false;
+            }
+            byte[] publicBytes = Base64.getDecoder().decode(base64PublicKey.trim().replaceAll("\\s+", ""));
+            X509EncodedKeySpec keySpec = new X509EncodedKeySpec(publicBytes);
+            KeyFactory keyFactory = KeyFactory.getInstance("RSA");
+            PublicKey publicKey = keyFactory.generatePublic(keySpec);
 
+            Signature sig = Signature.getInstance("SHA256withRSA");
+            sig.initVerify(publicKey);
+            sig.update(rawData.getBytes(StandardCharsets.UTF_8));
+
+            byte[] signatureBytes = Base64.getDecoder().decode(base64Signature.trim());
+            return sig.verify(signatureBytes);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
@@ -107,6 +136,8 @@ public class VeDaDatController extends HttpServlet {
         } else {
             List<VeDaDatDto> listVeDaDatDto = new ArrayList<>();
             TimVeService timVeService = new TimVeService();
+            UserKeyDao userKeyDAO = new UserKeyDao();
+
             Map<String, List<Integer>> voucherCopy = copyVoucherDaThanhToan(session);
             Map<String, List<String>> giaCopy = copyGiaDaThanhToan(session);
 
@@ -117,9 +148,45 @@ public class VeDaDatController extends HttpServlet {
                     if (!apDungGiaDaThanhToan(veDto, datVe, giaCopy)) {
                         apDungVoucherDaThanhToan(veDto, datVe, voucherCopy);
                     }
+                    int verifyStatus = 0;
+
+                    String storedSignature = datVe.getContractSignature();
+                    String snapshotJson = datVe.getSnapshotJson();
+                    int userKeyId = (int) datVe.getUserKeyId();
+
+                    if (storedSignature != null && !storedSignature.trim().isEmpty() && snapshotJson != null) {
+
+                        UserKey userKey = userKeyDAO.getKeyById(userKeyId);
+                        String publicKeyBase64 = (userKey != null) ? userKey.getPublicKey() : null;
+
+
+                        if (publicKeyBase64 != null && verifySignature(snapshotJson, storedSignature, publicKeyBase64)) {
+
+
+                            double donGia = parseGia(veDto.getGia());
+                            long tongTienHienTai = (long) (donGia * datVe.getSoLuong());
+//                            int id = (int) veDto.getIdVe();
+
+                            String matchQuantity = "\"quantity\":" + datVe.getSoLuong();
+                            String matchPrice = "\"totalPrice\":" + tongTienHienTai;
+//                            String idve = "\"ticketId\":" + tongTienHienTai;
+//                            {"userId":"9","ticketId":"51852","quantity":1,"totalPrice":2490000}
+
+                            if (snapshotJson.contains(matchQuantity) && snapshotJson.contains(matchPrice) ) {
+                                verifyStatus = 1;
+                            } else {
+                                verifyStatus = 2;
+                            }
+                        } else {
+                            verifyStatus = 2;
+                        }
+                    }
+
                     VeDaDatDto veDaDatDto = new VeDaDatDto();
                     veDaDatDto.setVeDto(veDto);
                     veDaDatDto.setSoLuong(datVe.getSoLuong());
+                    veDaDatDto.setSignatureStatus(verifyStatus);
+
                     listVeDaDatDto.add(veDaDatDto);
                 }
             }

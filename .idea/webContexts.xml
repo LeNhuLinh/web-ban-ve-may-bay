@@ -3,7 +3,9 @@
   <component name="WebContextManager">
     <option name="state">
       <map>
+        <entry key="file://$PROJECT_DIR$/src/main/webapp/page/dang_nhap/dang_nhap.jsp" value="file://$PROJECT_DIR$/src/main/webapp/page/dang_nhap" />
         <entry key="file://$PROJECT_DIR$/src/main/webapp/page/gio_hang/gio_hang.jsp" value="file://$PROJECT_DIR$/src/main/webapp/page/gio_hang" />
+        <entry key="file://$PROJECT_DIR$/src/main/webapp/page/list_ve_da_dat/list_ve_da_dat.jsp" value="file://$PROJECT_DIR$/src/main/webapp/page/list_ve_da_dat" />
       </map>
     </option>
   </component>

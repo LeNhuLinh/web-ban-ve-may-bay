@@ -15,8 +15,9 @@ public class CapNhatThongTinNguoiDungController extends HttpServlet {
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
         String id = request.getParameter("id");
+        int idusser = Integer.parseInt(id);
         UserService userService = new UserService();
-        User user = userService.getUserById(id);
+        User user = userService.getUserById(idusser);
         ThongTinNguoiDungService thongTinNguoiDungService = new ThongTinNguoiDungService();
         ThongTinNguoiDung thongTinNguoiDung = thongTinNguoiDungService.getThongTinNguoiDungByIdUser(id);
         request.setAttribute("info", thongTinNguoiDung);

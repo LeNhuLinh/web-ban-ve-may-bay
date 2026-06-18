@@ -153,7 +153,7 @@ public class UserDAO extends DBContext {
         }
     }
 
-    public User getUserById(String id) {
+    public User getUserById(int id) {
         try {
             Jdbi jdbi = get();
             return jdbi.withHandle(h -> {

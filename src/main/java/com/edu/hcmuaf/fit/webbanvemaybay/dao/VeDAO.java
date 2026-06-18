@@ -117,7 +117,7 @@ public class VeDAO extends DBContext {
                            "JOIN san_bay sb_den ON shcb.id_san_bay_den = sb_den.id " +
                            "JOIN loai_ve lv ON v.id_loai_ve = lv.id " +
                            "JOIN hang_bay hb ON shcb.id_hang_bay = hb.id " +
-                           "WHERE v.so_luong_ton > 0 AND cb.is_deleted = 0 " +
+                           "WHERE v.so_luong_ton > 0 " +
                            "AND sb_di.quoc_gia = 'Việt Nam' AND sb_den.quoc_gia = 'Việt Nam' " +
                            "ORDER BY v.id DESC " +
                            "LIMIT 150";
